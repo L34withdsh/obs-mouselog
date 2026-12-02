@@ -329,11 +329,13 @@ void InputCapture::HandleKeyboard(const RAWKEYBOARD &keyboard, uint64_t t_ns)
 		code = (uint16_t)(code | 0x200);
 	}
 
+	const bool down = (keyboard.Flags & RI_KEY_BREAK) == 0;
+
 	RawEvent ev;
 	ev.t_ns = t_ns;
 	ev.kind = EventKind_Key;
 	ev.code = code;
-	ev.value = (keyboard.Flags & RI_KEY_BREAK) ? 0 : 1;
+	ev.value = down ? 1 : 0;
 	ev.flags = keyboard.Flags;
 	Emit(ev);
 }

@@ -101,11 +101,9 @@ std::string GetEnvVar(const char *name)
 
 std::string DefaultLogDir()
 {
-	std::string profile = GetEnvVar("USERPROFILE");
-	if (profile.empty())
-		return std::string();
-
-	return JoinPath(JoinPath(profile, "Videos"), "obs-mouselog");
+	/* Personal default for this build: keep sessions next to the aim-trainer
+	 * project instead of the Videos folder. */
+	return "F:\\N卡\\Fpsaimtrainer\\Lelaa\\1w6ts\\obs-mouselog";
 }
 
 std::string JoinPath(const std::string &a, const std::string &b)

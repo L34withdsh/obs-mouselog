@@ -13,6 +13,17 @@ namespace ml {
 
 namespace {
 
+constexpr uint64_t kHistorySpanNs = 120ULL * 1000000000ULL;
+constexpr size_t kMaxHistoryEvents = 1000000;
+constexpr uint64_t kReplayCsvWindowNs = 90ULL * 1000000000ULL;
+
+void WriteEventTo(FILE *file, const RawEvent &ev)
+{
+	const char kind = (char)ev.kind;
+	fprintf(file, "%" PRIu64 ",%c,%u,%d,%d,%d,%u\n", ev.t_ns, kind, (unsigned)ev.code, (int)ev.value,
+		(int)ev.dx, (int)ev.dy, (unsigned)ev.flags);
+}
+
 std::string JsonEscape(const std::string &in)
 {
 	std::string out;
@@ -107,6 +118,10 @@ bool EventLogger::Start(const Settings &settings, uint32_t fps_num, uint32_t fps
 	dropped_.store(0);
 	rate_.store(0);
 	marker_index_.store(0);
+	{
+		std::lock_guard<std::mutex> lock(history_mutex_);
+		history_.clear();
+	}
 
 	WriteHeader();
 	WriteSessionJson(false);
@@ -208,6 +223,16 @@ void EventLogger::Push(const RawEvent &ev)
 	}
 
 	total_.fetch_add(1, std::memory_order_relaxed);
+
+	{
+		std::lock_guard<std::mutex> lock(history_mutex_);
+		history_.push_back(ev);
+		const uint64_t cutoff = ev.t_ns > kHistorySpanNs ? ev.t_ns - kHistorySpanNs : 0;
+		while (!history_.empty() &&
+		       (history_.front().t_ns < cutoff || history_.size() > kMaxHistoryEvents)) {
+			history_.pop_front();
+		}
+	}
 }
 
 void EventLogger::PushFocus(bool foreground)
@@ -230,9 +255,51 @@ void EventLogger::PushMarker()
 
 void EventLogger::WriteEvent(const RawEvent &ev)
 {
-	const char kind = (char)ev.kind;
-	fprintf(file_, "%" PRIu64 ",%c,%u,%d,%d,%d,%u\n", ev.t_ns, kind, (unsigned)ev.code, (int)ev.value, (int)ev.dx,
-		(int)ev.dy, (unsigned)ev.flags);
+	WriteEventTo(file_, ev);
+}
+
+std::string EventLogger::WriteReplayCsv(const std::string &replay_path, uint64_t end_qpc_ns)
+{
+	std::vector<RawEvent> events;
+	uint64_t start_ns = 0;
+
+	{
+		std::lock_guard<std::mutex> lock(history_mutex_);
+		start_ns = end_qpc_ns > kReplayCsvWindowNs ? end_qpc_ns - kReplayCsvWindowNs : 0;
+
+		for (const RawEvent &ev : history_) {
+			if (ev.t_ns >= start_ns && ev.t_ns <= end_qpc_ns) {
+				events.push_back(ev);
+			}
+		}
+	}
+
+	if (events.empty()) {
+		return std::string();
+	}
+
+	const std::string path = replay_path + ".mouselog.csv";
+	FILE *file = _wfopen(Utf8ToWide(path).c_str(), L"wb");
+	if (!file) {
+		blog(LOG_WARNING, "[obs-mouselog] cannot open '%s' for writing", path.c_str());
+		return std::string();
+	}
+
+	const std::string session = SessionDir();
+	fprintf(file, "# obs-mouselog v1 (replay window)\n");
+	fprintf(file, "# session=%s\n", session.c_str());
+	fprintf(file, "# window_start_qpc_ns=%" PRIu64 "\n", start_ns);
+	fprintf(file, "# window_end_qpc_ns=%" PRIu64 "\n", end_qpc_ns);
+	fprintf(file, "# fps=%u/%u\n", fps_num_, fps_den_);
+	fprintf(file, "t_ns,kind,code,value,dx,dy,flags\n");
+	for (const RawEvent &ev : events) {
+		WriteEventTo(file, ev);
+	}
+	fflush(file);
+	fclose(file);
+
+	blog(LOG_INFO, "[obs-mouselog] wrote '%s' (%zu events)", path.c_str(), events.size());
+	return path;
 }
 
 void EventLogger::WriterLoop()

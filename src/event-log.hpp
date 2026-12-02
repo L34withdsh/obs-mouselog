@@ -6,9 +6,11 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <deque>
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace ml {
 
@@ -26,6 +28,10 @@ public:
 	void PushFocus(bool foreground);
 	void PushMarker();
 	void OnReplaySaved(const std::string &replay_path, const std::string &sidecar_path);
+
+	/* Writes a per-replay CSV with the last 90 seconds of events.  Returns the
+	 * path, or an empty string on failure. */
+	std::string WriteReplayCsv(const std::string &replay_path, uint64_t end_qpc_ns);
 
 	uint64_t Total() const { return total_.load(std::memory_order_relaxed); }
 	uint64_t Dropped() const { return dropped_.load(std::memory_order_relaxed); }
@@ -61,6 +67,8 @@ private:
 	FILE *file_ = nullptr;
 
 	SpscRing<RawEvent, 1u << 17> ring_;
+	std::mutex history_mutex_;
+	std::deque<RawEvent> history_;
 	std::atomic<uint64_t> total_{0};
 	std::atomic<uint64_t> dropped_{0};
 	std::atomic<uint32_t> rate_{0};

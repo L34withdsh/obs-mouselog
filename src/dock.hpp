@@ -48,6 +48,7 @@ private:
 	QPushButton *folder_ = nullptr;
 	QCheckBox *foreground_ = nullptr;
 	QCheckBox *auto_start_ = nullptr;
+	QCheckBox *follow_ = nullptr;
 	QLineEdit *process_ = nullptr;
 	QTimer *timer_ = nullptr;
 };

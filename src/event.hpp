@@ -38,6 +38,7 @@ struct Settings {
 	bool only_foreground = true;
 	bool include_keyboard = true;
 	bool auto_start = false;
+	bool follow_replay_buffer = true;
 };
 
 } // namespace ml
