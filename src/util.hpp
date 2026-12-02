@@ -1,5 +1,8 @@
 #pragma once
 
+#include <util/base.h>
+#include <util/platform.h>
+
 #include <cstdint>
 #include <string>
 
