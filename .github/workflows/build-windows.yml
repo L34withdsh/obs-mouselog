@@ -1,1 +1,58 @@
-E:\...\obs-mouselog\.github\workflows\build-windows.yml
+name: Build Windows
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Windows x64
+    runs-on: windows-2022
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        shell: pwsh
+        run: cmake --version
+
+      - name: Configure
+        run: cmake --preset windows-ci-x64
+
+      - name: Build
+        run: cmake --build --preset windows-x64 --config RelWithDebInfo --parallel
+
+      - name: Install
+        run: cmake --install build_x64 --prefix package --config RelWithDebInfo
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          New-Item -ItemType Directory -Force -Path out/obs-plugins/64bit | Out-Null
+          Copy-Item "package/obs-mouselog/bin/64bit/obs-mouselog.dll" "out/obs-plugins/64bit/"
+          Copy-Item "package/obs-mouselog/bin/64bit/*.pdb" "out/obs-plugins/64bit/" -ErrorAction SilentlyContinue
+
+          New-Item -ItemType Directory -Force -Path "out/data/obs-plugins/obs-mouselog" | Out-Null
+          Copy-Item "package/obs-mouselog/data/*" "out/data/obs-plugins/obs-mouselog/" -Recurse
+
+          Copy-Item README.md out/ -ErrorAction SilentlyContinue
+
+          Compress-Archive -Path out/* -DestinationPath obs-mouselog-windows-x64.zip -Force
+          Get-ChildItem out -Recurse | Select-Object FullName
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: obs-mouselog-windows-x64
+          path: out
+          if-no-files-found: error
