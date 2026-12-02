@@ -198,13 +198,18 @@ void ReplayWatcher::OnSaved()
 void ReplayWatcher::WriteSidecar(const std::string &replay_path, const Snapshot &snap)
 {
 	const std::string replay_csv = logger_->WriteReplayCsv(replay_path, snap.qpc_ns);
-	const std::string events_file = replay_csv.empty() ? logger_->EventsPath() : replay_csv;
+	const std::string session_events = logger_->EventsPath();
+	const std::string events_file = !replay_csv.empty() ? replay_csv : session_events;
 
 	obs_data_t *data = obs_data_create();
 	obs_data_set_int(data, "version", 1);
 	obs_data_set_string(data, "replay", replay_path.c_str());
-	obs_data_set_string(data, "events_file", events_file.c_str());
-	obs_data_set_string(data, "session_events_file", logger_->EventsPath().c_str());
+	if (!events_file.empty()) {
+		obs_data_set_string(data, "events_file", events_file.c_str());
+	}
+	if (!session_events.empty()) {
+		obs_data_set_string(data, "session_events_file", session_events.c_str());
+	}
 	obs_data_set_int(data, "window_end_qpc_ns", (long long)snap.qpc_ns);
 	obs_data_set_string(data, "session_dir", logger_->SessionDir().c_str());
 	obs_data_set_int(data, "created_unix_ns", (long long)UnixTimeNs());

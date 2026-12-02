@@ -62,11 +62,8 @@ Dock::Dock(EventLogger *logger, ReplayWatcher *watcher, Settings *settings, cons
 	foreground_ = new QCheckBox(Text("Dock.ForegroundOnly"), this);
 	foreground_->setChecked(settings_->only_foreground);
 
-	auto_start_ = new QCheckBox(Text("Dock.AutoStart"), this);
-	auto_start_->setChecked(settings_->auto_start);
-
-	follow_ = new QCheckBox(Text("Dock.FollowBuffer"), this);
-	follow_->setChecked(settings_->follow_replay_buffer);
+	session_log_ = new QCheckBox(Text("Dock.SessionLog"), this);
+	session_log_->setChecked(settings_->save_session_log);
 
 	auto *process_row = new QHBoxLayout();
 	process_row->addWidget(new QLabel(Text("Dock.ProcessName"), this));
@@ -82,8 +79,7 @@ Dock::Dock(EventLogger *logger, ReplayWatcher *watcher, Settings *settings, cons
 	layout->addLayout(buttons);
 	layout->addLayout(buttons2);
 	layout->addWidget(foreground_);
-	layout->addWidget(auto_start_);
-	layout->addWidget(follow_);
+	layout->addWidget(session_log_);
 	layout->addLayout(process_row);
 	layout->addWidget(hint_);
 	layout->addStretch(1);
@@ -116,14 +112,8 @@ Dock::Dock(EventLogger *logger, ReplayWatcher *watcher, Settings *settings, cons
 			callbacks_.settings_changed();
 		}
 	});
-	connect(auto_start_, &QCheckBox::toggled, this, [this](bool checked) {
-		settings_->auto_start = checked;
-		if (callbacks_.settings_changed) {
-			callbacks_.settings_changed();
-		}
-	});
-	connect(follow_, &QCheckBox::toggled, this, [this](bool checked) {
-		settings_->follow_replay_buffer = checked;
+	connect(session_log_, &QCheckBox::toggled, this, [this](bool checked) {
+		settings_->save_session_log = checked;
 		if (callbacks_.settings_changed) {
 			callbacks_.settings_changed();
 		}

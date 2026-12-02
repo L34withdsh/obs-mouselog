@@ -23,14 +23,11 @@ static ml::Dock *g_dock = nullptr;
 static obs_hotkey_id g_hotkey_toggle = OBS_INVALID_HOTKEY_ID;
 static obs_hotkey_id g_hotkey_marker = OBS_INVALID_HOTKEY_ID;
 static std::atomic<bool> g_ui_scheduled{false};
-static std::atomic<bool> g_logging_by_buffer{false};
 
 static void OnFinishedLoading();
 
-static void StartLogging(bool from_buffer = false)
+static void StartLogging()
 {
-	g_logging_by_buffer.store(false, std::memory_order_relaxed);
-
 	if (g_logger.Active()) {
 		return;
 	}
@@ -54,16 +51,11 @@ static void StartLogging(bool from_buffer = false)
 			g_capture->Stop();
 		}
 		g_logger.Stop();
-		return;
 	}
-
-	g_logging_by_buffer.store(from_buffer, std::memory_order_relaxed);
 }
 
 static void StopLogging()
 {
-	g_logging_by_buffer.store(false, std::memory_order_relaxed);
-
 	if (g_capture) {
 		g_capture->Stop();
 	}
@@ -112,26 +104,13 @@ static void OnFinishedLoading()
 
 	if (!g_dock) {
 		ml::DockCallbacks callbacks;
-		callbacks.start = []() { StartLogging(false); };
+		callbacks.start = StartLogging;
 		callbacks.stop = StopLogging;
 		callbacks.save_replay = []() { obs_frontend_replay_buffer_save(); };
-		callbacks.settings_changed = []() {
-			ml::SaveSettings(g_settings);
-			if (g_settings.follow_replay_buffer) {
-				if (obs_frontend_replay_buffer_active() && !g_logger.Active()) {
-					StartLogging(true);
-				}
-			} else if (g_logging_by_buffer.load(std::memory_order_relaxed)) {
-				StopLogging();
-			}
-		};
+		callbacks.settings_changed = []() { ml::SaveSettings(g_settings); };
 
 		g_dock = new ml::Dock(&g_logger, g_watcher, &g_settings, callbacks);
 		obs_frontend_add_dock_by_id("obs-mouselog-dock", obs_module_text("Dock.Title"), g_dock);
-	}
-
-	if (g_settings.auto_start && !g_settings.follow_replay_buffer) {
-		StartLogging(false);
 	}
 }
 
@@ -146,14 +125,6 @@ static void FrontendEvent(enum obs_frontend_event event, void *data)
 	case OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTED:
 		if (g_watcher) {
 			g_watcher->ConnectOutput();
-		}
-		if (g_settings.follow_replay_buffer && !g_logger.Active()) {
-			StartLogging(true);
-		}
-		break;
-	case OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED:
-		if (g_settings.follow_replay_buffer && g_logging_by_buffer.load(std::memory_order_relaxed)) {
-			StopLogging();
 		}
 		break;
 	case OBS_FRONTEND_EVENT_REPLAY_BUFFER_SAVED:

@@ -104,15 +104,20 @@ bool EventLogger::Start(const Settings &settings, uint32_t fps_num, uint32_t fps
 	{
 		std::lock_guard<std::mutex> lock(meta_mutex_);
 		session_dir_ = dir;
-		events_path_ = JoinPath(dir, "events.csv");
+		events_path_.clear();
 	}
 
-	file_ = _wfopen(Utf8ToWide(events_path_).c_str(), L"wb");
-	if (!file_) {
-		blog(LOG_WARNING, "[obs-mouselog] cannot open '%s' for writing", events_path_.c_str());
-		return false;
+	if (settings_.save_session_log) {
+		const std::string path = JoinPath(dir, "events.csv");
+		file_ = _wfopen(Utf8ToWide(path).c_str(), L"wb");
+		if (file_) {
+			setvbuf(file_, nullptr, _IOFBF, 1 << 20);
+			std::lock_guard<std::mutex> lock(meta_mutex_);
+			events_path_ = path;
+		} else {
+			blog(LOG_WARNING, "[obs-mouselog] cannot open '%s' for writing", path.c_str());
+		}
 	}
-	setvbuf(file_, nullptr, _IOFBF, 1 << 20);
 
 	total_.store(0);
 	dropped_.store(0);
@@ -123,7 +128,9 @@ bool EventLogger::Start(const Settings &settings, uint32_t fps_num, uint32_t fps
 		history_.clear();
 	}
 
-	WriteHeader();
+	if (file_) {
+		WriteHeader();
+	}
 	WriteSessionJson(false);
 
 	started_ = true;
@@ -189,7 +196,9 @@ void EventLogger::WriteSessionJson(bool finishing)
 	obs_data_t *data = obs_data_create();
 	obs_data_set_int(data, "version", 1);
 	obs_data_set_string(data, "session_dir", dir.c_str());
-	obs_data_set_string(data, "events_file", events.c_str());
+	if (!events.empty()) {
+		obs_data_set_string(data, "events_file", events.c_str());
+	}
 	obs_data_set_int(data, "start_unix_ns", (long long)start_unix_);
 	obs_data_set_int(data, "start_qpc_ns", (long long)start_qpc_);
 	obs_data_set_string(data, "obs_version", obs_version_.c_str());
@@ -255,6 +264,9 @@ void EventLogger::PushMarker()
 
 void EventLogger::WriteEvent(const RawEvent &ev)
 {
+	if (!file_) {
+		return;
+	}
 	WriteEventTo(file_, ev);
 }
 
@@ -274,12 +286,16 @@ std::string EventLogger::WriteReplayCsv(const std::string &replay_path, uint64_t
 		}
 	}
 
-	if (events.empty()) {
-		return std::string();
-	}
-
-	const std::string path = replay_path + ".mouselog.csv";
+	std::string path = replay_path + ".mouselog.csv";
 	FILE *file = _wfopen(Utf8ToWide(path).c_str(), L"wb");
+	if (!file) {
+		const std::string fallback = JoinPath(SessionDir(), FileNameOf(replay_path) + ".mouselog.csv");
+		file = _wfopen(Utf8ToWide(fallback).c_str(), L"wb");
+		if (file) {
+			path = fallback;
+			blog(LOG_WARNING, "[obs-mouselog] video folder not writable, wrote '%s'", path.c_str());
+		}
+	}
 	if (!file) {
 		blog(LOG_WARNING, "[obs-mouselog] cannot open '%s' for writing", path.c_str());
 		return std::string();
@@ -329,7 +345,7 @@ void EventLogger::WriterLoop()
 			window_count = 0;
 			window_start = now;
 		}
-		if (now - last_flush >= std::chrono::milliseconds(500)) {
+		if (file_ && now - last_flush >= std::chrono::milliseconds(500)) {
 			fflush(file_);
 			last_flush = now;
 		}

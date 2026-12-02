@@ -21,8 +21,7 @@ Settings LoadSettings()
 	s.game_exe = "KovaaK's-Win64-Shipping.exe";
 	s.only_foreground = true;
 	s.include_keyboard = true;
-	s.auto_start = false;
-	s.follow_replay_buffer = true;
+	s.save_session_log = false;
 
 	const std::string path = SettingsPath();
 	if (!path.empty()) {
@@ -32,8 +31,7 @@ Settings LoadSettings()
 			obs_data_set_default_string(data, "game_exe", s.game_exe.c_str());
 			obs_data_set_default_bool(data, "only_foreground", true);
 			obs_data_set_default_bool(data, "include_keyboard", true);
-			obs_data_set_default_bool(data, "auto_start", false);
-			obs_data_set_default_bool(data, "follow_replay_buffer", true);
+			obs_data_set_default_bool(data, "save_session_log", false);
 
 			const char *log_dir = obs_data_get_string(data, "log_dir");
 			const char *game_exe = obs_data_get_string(data, "game_exe");
@@ -43,8 +41,7 @@ Settings LoadSettings()
 				s.game_exe = game_exe;
 			s.only_foreground = obs_data_get_bool(data, "only_foreground");
 			s.include_keyboard = obs_data_get_bool(data, "include_keyboard");
-			s.auto_start = obs_data_get_bool(data, "auto_start");
-			s.follow_replay_buffer = obs_data_get_bool(data, "follow_replay_buffer");
+			s.save_session_log = obs_data_get_bool(data, "save_session_log");
 			obs_data_release(data);
 		}
 	}
@@ -75,8 +72,7 @@ void SaveSettings(const Settings &s)
 	obs_data_set_string(data, "game_exe", s.game_exe.c_str());
 	obs_data_set_bool(data, "only_foreground", s.only_foreground);
 	obs_data_set_bool(data, "include_keyboard", s.include_keyboard);
-	obs_data_set_bool(data, "auto_start", s.auto_start);
-	obs_data_set_bool(data, "follow_replay_buffer", s.follow_replay_buffer);
+	obs_data_set_bool(data, "save_session_log", s.save_session_log);
 
 	obs_data_save_json_safe(data, path.c_str(), "tmp", "bak");
 	obs_data_release(data);

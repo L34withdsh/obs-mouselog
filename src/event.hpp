@@ -37,8 +37,7 @@ struct Settings {
 	std::string log_dir;
 	bool only_foreground = true;
 	bool include_keyboard = true;
-	bool auto_start = false;
-	bool follow_replay_buffer = true;
+	bool save_session_log = false;
 };
 
 } // namespace ml
