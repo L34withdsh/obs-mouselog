@@ -49,6 +49,7 @@ private:
 	void WriteEvent(const RawEvent &ev);
 	void WriteSessionJson(bool finishing);
 	void WriteHeader();
+	void CleanupSessionDir();
 
 	Settings settings_;
 	mutable std::mutex meta_mutex_;

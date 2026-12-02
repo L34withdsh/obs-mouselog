@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cinttypes>
 #include <cstdio>
+#include <filesystem>
 #include <string>
 
 namespace ml {
@@ -163,7 +164,44 @@ void EventLogger::Stop()
 	}
 
 	WriteSessionJson(true);
+	CleanupSessionDir();
 	rate_.store(0);
+}
+
+void EventLogger::CleanupSessionDir()
+{
+	std::string dir;
+	{
+		std::lock_guard<std::mutex> lock(meta_mutex_);
+		dir = session_dir_;
+	}
+	if (dir.empty() || settings_.save_session_log) {
+		return;
+	}
+
+	const std::filesystem::path path(Utf8ToWide(dir));
+	std::error_code ec;
+	bool keep = false;
+
+	for (std::filesystem::directory_iterator it(path, ec), end; !ec && it != end; it.increment(ec)) {
+		const std::string name = it->path().filename().u8string();
+		if (name.find(".mouselog.") != std::string::npos) {
+			keep = true;
+			break;
+		}
+	}
+
+	if (!keep) {
+		std::filesystem::remove_all(path, ec);
+		if (ec) {
+			blog(LOG_WARNING, "[obs-mouselog] cannot remove session directory '%s'", dir.c_str());
+		} else {
+			blog(LOG_INFO, "[obs-mouselog] removed session directory '%s'", dir.c_str());
+		}
+		std::lock_guard<std::mutex> lock(meta_mutex_);
+		session_dir_.clear();
+		events_path_.clear();
+	}
 }
 
 void EventLogger::WriteHeader()

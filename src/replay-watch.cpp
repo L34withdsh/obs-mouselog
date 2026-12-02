@@ -60,6 +60,16 @@ void ReplayWatcher::ConnectOutput()
 	ReleaseOutput();
 	output_ = output;
 
+	/* A restarted replay buffer is a brand new output: packets left over from the
+	 * previous one would otherwise be written into the sidecar as if they belonged
+	 * to the same recording, which silently corrupts the frame timeline. */
+	{
+		std::lock_guard<std::mutex> lock(mutex_);
+		packets_.clear();
+		pending_ = Snapshot{};
+		anchor_valid_ = false;
+	}
+
 	signal_handler_t *handler = obs_output_get_signal_handler(output_);
 	if (handler) {
 		signal_handler_connect(handler, "saving", &ReplayWatcher::OnSavingSignal, this);
