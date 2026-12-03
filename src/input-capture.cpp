@@ -37,6 +37,16 @@ std::string ProcessNameForWindow(HWND hwnd)
 	return LowerAscii(WideToUtf8(name));
 }
 
+const int kPollKeys[] = {
+	'R', 'W', 'A', 'S', 'D', 'Q', 'E', 'F', 'G', 'H', 'J', 'K', 'L', 'M',
+	'N', 'B', 'V', 'C', 'X', 'Z', 'T', 'Y', 'U', 'I', 'O', 'P',
+	'1', '2', '3', '4', '5', '6', '7', '8', '9', '0',
+	VK_SPACE, VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU,
+	VK_TAB, VK_ESCAPE, VK_RETURN, VK_BACK,
+	VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT,
+	VK_F1, VK_F2, VK_F3, VK_F4, VK_F5, VK_F6, VK_F7, VK_F8, VK_F9, VK_F10, VK_F11, VK_F12,
+};
+
 } // namespace
 
 InputCapture::InputCapture(EventLogger *logger) : logger_(logger) {}
@@ -140,14 +150,10 @@ void InputCapture::ThreadProc(std::shared_ptr<std::promise<bool>> ready)
 	devices[0].dwFlags = RIDEV_INPUTSINK;
 	devices[0].hwndTarget = hwnd;
 
-	UINT device_count = 1;
-	if (settings_.include_keyboard) {
-		devices[1].usUsagePage = 0x01;
-		devices[1].usUsage = 0x06; /* keyboard */
-		devices[1].dwFlags = RIDEV_INPUTSINK;
-		devices[1].hwndTarget = hwnd;
-		device_count = 2;
-	}
+	/* Keyboard is polled with GetAsyncKeyState instead of raw input:
+	 * Windows does not reliably deliver raw keyboard events to a background
+	 * INPUTSINK window while a game holds the foreground. */
+	const UINT device_count = 1;
 
 	if (!RegisterRawInputDevices(devices, device_count, sizeof(RAWINPUTDEVICE))) {
 		DestroyWindow(hwnd);
@@ -160,9 +166,21 @@ void InputCapture::ThreadProc(std::shared_ptr<std::promise<bool>> ready)
 	ready->set_value(true);
 
 	MSG msg;
-	while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
-		TranslateMessage(&msg);
-		DispatchMessageW(&msg);
+	bool quit = false;
+	while (!quit) {
+		while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+			if (msg.message == WM_QUIT) {
+				quit = true;
+				break;
+			}
+			TranslateMessage(&msg);
+			DispatchMessageW(&msg);
+		}
+		if (quit) {
+			break;
+		}
+		PollKeyboard();
+		MsgWaitForMultipleObjectsEx(0, nullptr, 4, QS_ALLINPUT, 0);
 	}
 
 	KillTimer(hwnd, 1);
@@ -172,11 +190,7 @@ void InputCapture::ThreadProc(std::shared_ptr<std::promise<bool>> ready)
 	remove[0].usUsage = 0x02;
 	remove[0].dwFlags = RIDEV_REMOVE;
 	remove[0].hwndTarget = nullptr;
-	remove[1].usUsagePage = 0x01;
-	remove[1].usUsage = 0x06;
-	remove[1].dwFlags = RIDEV_REMOVE;
-	remove[1].hwndTarget = nullptr;
-	RegisterRawInputDevices(remove, device_count, sizeof(RAWINPUTDEVICE));
+	RegisterRawInputDevices(remove, 1, sizeof(RAWINPUTDEVICE));
 
 	hwnd_.store(nullptr);
 }
@@ -338,6 +352,47 @@ void InputCapture::HandleKeyboard(const RAWKEYBOARD &keyboard, uint64_t t_ns)
 	ev.value = down ? 1 : 0;
 	ev.flags = keyboard.Flags;
 	Emit(ev);
+}
+
+void InputCapture::PollKeyboard()
+{
+	if (!settings_.include_keyboard) {
+		return;
+	}
+
+	const uint64_t now = os_gettime_ns();
+	const bool logging = ShouldLogInput(now);
+
+	for (int vk : kPollKeys) {
+		const bool down = (GetAsyncKeyState(vk) & 0x8000) != 0;
+		if (!poll_initialized_) {
+			key_state_[vk] = down;
+			continue;
+		}
+		if (down == key_state_[vk]) {
+			continue;
+		}
+
+		key_state_[vk] = down;
+		if (!logging) {
+			continue;
+		}
+
+		UINT scancode = MapVirtualKeyW((UINT)vk, MAPVK_VK_TO_VSC);
+		if (!scancode) {
+			scancode = (UINT)vk;
+		}
+
+		RawEvent ev;
+		ev.t_ns = now;
+		ev.kind = EventKind_Key;
+		ev.code = (uint16_t)scancode;
+		ev.value = down ? 1 : 0;
+		ev.flags = 0;
+		Emit(ev);
+	}
+
+	poll_initialized_ = true;
 }
 
 bool InputCapture::ShouldLogInput(uint64_t t_ns)

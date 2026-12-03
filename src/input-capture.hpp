@@ -27,6 +27,7 @@ private:
 	void HandleRawInput(HRAWINPUT hri);
 	void HandleMouse(const RAWMOUSE &mouse, uint64_t t_ns);
 	void HandleKeyboard(const RAWKEYBOARD &keyboard, uint64_t t_ns);
+	void PollKeyboard();
 	void UpdateForeground();
 	bool ShouldLogInput(uint64_t t_ns);
 	void Emit(const RawEvent &ev);
@@ -36,6 +37,8 @@ private:
 
 	EventLogger *logger_ = nullptr;
 	Settings settings_;
+	bool key_state_[256]{};
+	bool poll_initialized_ = false;
 	std::thread thread_;
 	std::atomic<HWND> hwnd_{nullptr};
 	std::atomic<bool> finished_{false};
